@@ -1,7 +1,7 @@
 """Underdog Woof - offline Windows app (GUI + command line).
 
 GUI:  double-click UnderdogWoof.exe
-CLI:  UnderdogWoof.exe --text "Your order ships on March 3rd." --out hello.wav [--voice mira] [--seed 0]
+CLI:  UnderdogWoof.exe --text "Your order ships on March 3rd." --out hello.wav [--voice mira] [--seed 0] [--no-normalize]
 """
 import argparse
 import os
@@ -25,22 +25,34 @@ if BUNDLE not in sys.path:
 _models = {}
 
 
-def get_model(voice):
-    if voice not in _models:
+def get_model(voice, normalize=True):
+    # The model card documents `normalize` as a Woof() constructor argument, so the
+    # cache is keyed by both. Older runtimes that only take it at call time still work.
+    key = (voice, normalize)
+    if key not in _models:
         cwd = os.getcwd()
         os.chdir(BUNDLE)  # the runtime looks for its weights next to itself
         try:
             from underdog_woof import Woof
-            _models[voice] = Woof(voice=voice)
+            call_kwargs = {}
+            if normalize:
+                tts = Woof(voice=voice)
+            else:
+                try:
+                    tts = Woof(voice=voice, normalize=False)
+                except TypeError:
+                    tts = Woof(voice=voice)
+                    call_kwargs = {"normalize": False}
+            _models[key] = (tts, call_kwargs)
         finally:
             os.chdir(cwd)
-    return _models[voice]
+    return _models[key]
 
 
 def synth_to_file(text, out_path, voice="juno", seed=0, normalize=True):
     out_path = os.path.abspath(out_path)
-    tts = get_model(voice)
-    audio = tts(text, seed=seed) if normalize else tts(text, seed=seed, normalize=False)
+    tts, call_kwargs = get_model(voice, normalize)
+    audio = tts(text, seed=seed, **call_kwargs)
     tts.save(out_path, audio)
     return out_path
 
@@ -144,7 +156,7 @@ def run_gui():
             b.state(["!disabled"] if on else ["disabled"])
 
     ttk.Label(top, textvariable=status, foreground="#555").pack(anchor="w", pady=(6, 0))
-    ttk.Label(top, text="Underdog Woof by ConwayResearch - Non-commercial license. See LICENSE/NOTICE.",
+    ttk.Label(top, text="Voice by Underdog Woof (ConwayResearch) - non-commercial license. See LICENSE/NOTICE.",
               foreground="#888", font=("Segoe UI", 8)).pack(anchor="w")
     root.mainloop()
 
